@@ -13,6 +13,7 @@ On a shared host, many users have no terminal access. This plugin gives each use
 - **Status.** A screen shows, for each provider: signed in or not, the account, the plan, and when the sign-in ends. It refreshes when you open it and every 15 minutes. The daemon reuses a status answer for a few seconds, so several open clients do not each start the status command.
 - **Notice.** A row in the sidebar footer changes when a sign-in ends within N days (default 7), has ended, or is missing. A toast shows the same message once.
 - **Sign in.** A button starts the provider's sign-in on the host. The screen shows the link, takes the code you paste, gives it to the sign-in and shows the result.
+- **Langdock.** On an account that uses Claude only through a [Langdock](https://langdock.com) workspace, the screen shows a Langdock card instead. You paste your Langdock API key and pick the models. See [Langdock](#langdock).
 
 ```text
  Sign-in
@@ -54,6 +55,7 @@ Sidebar footer row, by state:
  ⚠  Not signed in                no sign-in on the host
  ?  Sign-in end date unknown     signed in, but no end date reported
  ?  Sign-in status unknown       the status could not be read, or the call failed
+ ⚠  Langdock not set up          Langdock account without a stored key
 ```
 
 After a successful sign-in, start a new agent. Paseo's documentation says that a running agent keeps the sign-in it started with.
@@ -76,6 +78,24 @@ paseo plugin install /absolute/path/to/paseo-sign-in
 The plugin has no runtime dependencies and no build step. Paseo compiles the TypeScript source that you see in this repository.
 
 Requirements: Paseo 0.16.1 or later, and the provider CLI on the daemon host. Tested with Claude Code 2.1.323, 2.1.326 and 2.1.332 on Linux.
+
+## Langdock
+
+Some accounts have no claude.ai sign-in and use Claude through their own Langdock workspace. For such an account the screen shows this card, and no Claude Code card:
+
+```text
+ │ Langdock                                  Not set up   │
+ │ Paste your Langdock API key.                           │
+ │ [ •••••••••••••••••                          ]         │
+ │ Region of your Langdock workspace  [ EU ] [ US ]       │
+ │ [ Check key ]                                          │
+```
+
+After the check you pick a main model and a small model from the Claude models of your workspace, and save. Then start a new agent. Later you can replace the key or change the models on the same card.
+
+The plugin does not talk to Langdock itself. It starts `setup-langdock-creds` on the host. That script checks the key, tests the models, stores the key in `~/.langdock.env` and writes the Claude entry of the Paseo configuration. It is not part of this plugin. The host needs a version with the options `--status`, `--check` and `--save` and JSON output. Without the script, or on an account that is not Langdock-only, the plugin shows Claude Code as described above.
+
+Install the script before this plugin version. With an older script, a Langdock-only account without a key still shows the Claude Code card.
 
 ## Several hosts
 
@@ -106,7 +126,18 @@ The setting is stored by Paseo on the daemon and is the same for all your device
                                                  cancel()     stops the process
 ```
 
-Everything that is specific to a provider is behind one interface, `AuthProvider` in `server/core/provider.ts`: `status()`, `startLogin()`, `submitCode()`, `cancel()`. `server/core/` knows nothing about a particular provider. `server/claude/` is the Claude Code implementation. Another provider is one more implementation, one more id in `shared/providers.ts` and one line in `index.server.ts`.
+A provider whose sign-in is a link and a code is behind one interface, `AuthProvider` in `server/core/provider.ts`: `status()`, `startLogin()`, `submitCode()`, `cancel()`. `server/core/` knows nothing about a particular provider. `server/claude/` is the Claude Code implementation. Another provider of this kind is one more implementation, one more id in `shared/providers.ts` and one line in `index.server.ts`.
+
+Langdock has no link and no code, so `server/langdock/` is separate:
+
+```text
+ status.list      ──▶  setup-langdock-creds --status --json    decides which card is shown
+ langdock.check   ──▶  setup-langdock-creds --check --json     the key goes to its stdin
+ langdock.save    ──▶  setup-langdock-creds --save --json      the key goes to its stdin
+ langdock.state   ──▶  the state of the running check or save
+```
+
+A check or a save can take longer than a plugin request may take. It runs as one background job, and the app asks for its state until it ends.
 
 The plugin starts the CLI the way the daemon does. It reads the provider's entry in the daemon configuration (`agents.providers.<id>` in the daemon's `config.json`) through the Paseo SDK. A custom `command` replaces the default command, and `env` values such as `CLAUDE_CONFIG_DIR` are added to the environment.
 
@@ -129,15 +160,16 @@ A Paseo plugin is trusted code. Its server part runs without a sandbox, with the
 
 What this plugin does and does not do:
 
-- **No credential files.** It never opens a credential file. All state comes from the provider's own status command.
+- **No credential files.** It never opens a credential file. All state comes from the provider's own status command, or from `setup-langdock-creds`.
 - **No stored secrets.** It does not read, store or send tokens. The sign-in link and the pasted code are held in memory for the one sign-in and dropped when it ends. They are not written to a log or a file. The app removes its cached copies of the link when the sign-in screen closes. Result messages that come from the CLI have links and the code removed before they are shown.
-- **No network access of its own.** No telemetry, no update check, no remote assets. Only the provider CLI talks to the provider.
-- **No shell.** Processes are started from an argument list with `shell: false`. The only program it starts is the provider CLI, with the command that the daemon configuration gives for that provider.
+- **The Langdock key passes through.** It goes from your app to the daemon and to the standard input of `setup-langdock-creds`, never into an argument, a log or a message. The plugin does not keep it. The app holds it while the form is open and not in its cache. The script, not the plugin, stores it on the host.
+- **No network access of its own.** No telemetry, no update check, no remote assets. Only the provider CLI talks to the provider, and only `setup-langdock-creds` talks to Langdock.
+- **No shell.** Processes are started from an argument list with `shell: false`. It starts two programs: the provider CLI, with the command that the daemon configuration gives for that provider, and `setup-langdock-creds` from the daemon's `PATH`. No setting and no request can change the second one.
 - **Sign-in links are checked.** The plugin waits until the CLI has printed the whole link. It accepts only an `https` link to a host on a fixed list for the provider (`shared/links.ts`; for Claude Code: `claude.com` and `claude.ai`), without user, password or port. Any other link in the output, for example in an update notice, is skipped and is never sent to the app. If no accepted link arrives in time, the sign-in fails. The app checks the link again before it shows or opens it.
 - **One sign-in at a time for each provider.** A second request returns the running sign-in. No new sign-in starts while an old one is still being stopped. An unfinished sign-in is stopped after five minutes: SIGTERM, then SIGKILL, for the CLI and for the process group it leads. When the plugin is reloaded or disabled, or the daemon stops it, the sign-in process is stopped too. When a sign-in ends by itself, the plugin also stops what the CLI left in its process group.
 - **Nothing that changes agents.** No system-prompt changes, no tools for agents, no automatic answers to permission requests, no automatic prompts. The plugin registers no lifecycle hooks.
-- **No file writes.** The plugin writes no files. Its one setting is stored by Paseo's settings API.
-- **Narrow RPC.** A request from the app carries a provider id from a fixed list (`shared/providers.ts`) and, for the code, a string of limited length without control characters or Unicode line separators. It cannot carry a path, a command or arguments. Inputs are validated with Zod before a handler runs.
+- **No file writes.** The plugin itself writes no files. Its one setting is stored by Paseo's settings API. `setup-langdock-creds` writes the Langdock key and the Paseo configuration when you save.
+- **Narrow RPC.** A request from the app carries a provider id from a fixed list (`shared/providers.ts`) and, for the code, a string of limited length without control characters or Unicode line separators. A Langdock request carries a key, a region from a fixed list and two model ids, each with a fixed set of characters. A model id cannot look like an option. No request can carry a path or a command. Inputs are validated with Zod before a handler runs.
 - **No install scripts and no runtime dependencies.** `package.json` has development dependencies only, for typechecking and tests.
 
 What the plugin can access, and what you should know:
@@ -153,7 +185,10 @@ To report a security problem, open a private security advisory on the repository
 
 ## Limitations
 
-- Claude Code only. Codex is planned as a second implementation of the same interface.
+- Claude Code only, with a Claude account or through Langdock. Codex is planned as a second implementation of `AuthProvider`.
+- Langdock: "Set up" means that a key is stored. The plugin does not notice when Langdock revokes the key; agents fail then. A check or a save tells you.
+- Langdock: the card shows only on accounts that use nothing but Langdock. An account that has Langdock next to a Claude account sees only the Claude account.
+- Langdock: the form knows the EU and US regions of the public service. An account with its own Langdock server can change its models there, but not replace its key.
 - Only the built-in `claude` provider entry. Additional provider profiles that extend it (for example with another `CLAUDE_CONFIG_DIR`) are not listed.
 - Only the default sign-in method (Claude account). `--console`, `--sso` and `--email` are not offered.
 - One account for each provider. No account switching, no handling of usage limits.
@@ -174,7 +209,7 @@ npm run typecheck
 npm test
 ```
 
-The tests need no account and no real sign-in. They cover the provider-neutral core (one sign-in at a time, time limit, stopping the process, removal of link and code from messages, overlapping cancel and time-out, the checks on the sign-in link), the launch resolution, the expiry rules and the parsing of the status output. The sign-in tests run against a small stand-in CLI in `test/fixtures/`. One test mounts and unmounts the hook that clears the cached sign-in link when the screen closes.
+The tests need no account and no real sign-in. They cover the provider-neutral core (one sign-in at a time, time limit, stopping the process, removal of link and code from messages, overlapping cancel and time-out, the checks on the sign-in link), the launch resolution, the expiry rules, the parsing of the status output, and the Langdock setup with a stand-in script. The sign-in tests run against a small stand-in CLI in `test/fixtures/`. One test mounts and unmounts the hook that clears the cached sign-in link when the screen closes.
 
 One more test file runs the installed `claude` CLI with a new, empty config folder. It checks that the CLI shows a link without a terminal and rejects a wrong code. It does not touch an existing sign-in. It is off by default:
 
