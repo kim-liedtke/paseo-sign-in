@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { langdockStatusSchema } from "./langdock";
 import { PROVIDER_IDS } from "./providers";
 
 const providerId = z.enum(PROVIDER_IDS);
@@ -67,7 +68,11 @@ export type LoginSnapshot = z.infer<typeof loginSnapshotSchema>;
 export const listStatusRpc = defineRpc({
   name: "status.list",
   input: z.object({}),
-  output: z.object({ providers: z.array(providerStatusSchema) }),
+  output: z.object({
+    providers: z.array(providerStatusSchema),
+    // Set on an account that uses Claude only through Langdock. `providers` is empty then.
+    langdock: langdockStatusSchema.nullable(),
+  }),
 });
 
 export const loginStateRpc = defineRpc({
