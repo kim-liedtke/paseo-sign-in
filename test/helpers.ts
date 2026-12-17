@@ -29,3 +29,25 @@ export function isRunning(pidFile: string): boolean {
 }
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const FAKE_LANGDOCK = fileURLToPath(new URL("./fixtures/fake-langdock.mjs", import.meta.url));
+
+/** The stand-in for setup-langdock-creds. `output` is what it prints: an object as JSON, a string as it is. */
+export function fakeLangdock(output: unknown, env: Record<string, string> = {}) {
+  const folder = mkdtempSync(join(tmpdir(), "langdock-test-"));
+  const pidFile = join(folder, "pid");
+  const recordFile = join(folder, "record");
+  const launch: Launch = {
+    command: process.execPath,
+    args: [FAKE_LANGDOCK],
+    env: {
+      ...process.env,
+      FAKE_PID_FILE: pidFile,
+      FAKE_LD_RECORD: recordFile,
+      FAKE_LD_OUT: typeof output === "string" ? output : JSON.stringify(output),
+      ...env,
+    },
+  };
+  const recorded = () => JSON.parse(readFileSync(recordFile, "utf8")) as { args: string[]; input: string };
+  return { launch, pidFile, recorded };
+}

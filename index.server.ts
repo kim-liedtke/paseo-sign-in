@@ -2,6 +2,9 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import { CLAUDE_DEFAULT_COMMAND, createClaudeProvider } from "./server/claude/provider";
 import { resolveLaunch } from "./server/core/launch";
 import { ProviderRegistry } from "./server/core/registry";
+import { LangdockJobRunner } from "./server/langdock/job";
+import { createLangdockScript, LANGDOCK_COMMAND } from "./server/langdock/script";
+import { createStatusReader } from "./server/langdock/view";
 import {
   cancelLoginRpc,
   listStatusRpc,
@@ -9,6 +12,7 @@ import {
   startLoginRpc,
   submitCodeRpc,
 } from "./shared/contracts";
+import { langdockCheckRpc, langdockSaveRpc, langdockStateRpc } from "./shared/langdock";
 import type { ProviderId } from "./shared/providers";
 import { noticeSettings } from "./shared/settings";
 
@@ -33,15 +37,27 @@ export default function contribute(server: PluginServerContext) {
   const claude = createClaudeProvider(() => launchFor("claude", CLAUDE_DEFAULT_COMMAND));
   const registry = new ProviderRegistry([claude]);
 
+  // The command is fixed. No setting and no request can change it.
+  const langdockScript = createLangdockScript({ command: LANGDOCK_COMMAND, args: [], env: process.env });
+  const statusReader = createStatusReader({
+    langdock: () => langdockScript.status(),
+    claudeCommand: async () => (await launchFor("claude", CLAUDE_DEFAULT_COMMAND)).command,
+    providers: () => Promise.all(registry.all().map((provider) => provider.status())),
+  });
+  const langdock = new LangdockJobRunner(langdockScript, () => statusReader.forget());
+
   // If this process exits without cleanup, do not leave a sign-in behind.
-  const killAll = () => claude.killNow();
+  const killAll = () => {
+    claude.killNow();
+    langdock.killNow();
+  };
   process.on("exit", killAll);
 
   server.registerSettings(noticeSettings);
 
-  server.handle(listStatusRpc, async (_input, context) => {
+  server.handle(listStatusRpc, (_input, context) => {
     paseo = context.paseo;
-    return { providers: await Promise.all(registry.all().map((provider) => provider.status())) };
+    return statusReader.read();
   });
   server.handle(loginStateRpc, ({ provider }) => registry.get(provider).loginState());
   server.handle(startLoginRpc, ({ provider }, context) => {
@@ -50,9 +66,14 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(submitCodeRpc, ({ provider, code }) => registry.get(provider).submitCode(code));
   server.handle(cancelLoginRpc, ({ provider }) => registry.get(provider).cancel());
+  server.handle(langdockCheckRpc, ({ credential }) => langdock.check(credential));
+  server.handle(langdockSaveRpc, ({ credential, model, smallModel }) =>
+    langdock.save(credential, model, smallModel),
+  );
+  server.handle(langdockStateRpc, () => langdock.state());
 
   return async () => {
     process.off("exit", killAll);
-    await registry.disposeAll();
+    await Promise.all([registry.disposeAll(), langdock.dispose()]);
   };
 }

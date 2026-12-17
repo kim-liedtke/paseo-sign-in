@@ -2,6 +2,7 @@ import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { Icon, SidebarRow, useToast, type PluginIconProps } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef } from "react";
 import {
+  langdockNotice,
   needsAction,
   nextAnnouncement,
   noticeFor,
@@ -17,6 +18,7 @@ export const SCREEN_ID = "status";
 function rowLabel(notice: Notice): string {
   if (notice.level === "ended") return "Sign-in ended";
   if (notice.level === "signed_out") return "Not signed in";
+  if (notice.level === "not_set_up") return "Langdock not set up";
   if (notice.level === "warning") return `Sign-in ends ${timeLeftText(notice.daysLeft ?? 0)}`;
   if (notice.level === "unavailable") return "Sign-in status unknown";
   if (notice.level === "no_end_date") return "Sign-in end date unknown";
@@ -34,12 +36,15 @@ export function SignInItem({ theme, currentScreen, openScreen }: PluginSidebarIt
   const toast = useToast();
   const announced = useRef<string | null>(null);
 
-  const perProvider = (statuses.data ?? []).map((status) => ({
+  const providers = statuses.data?.providers;
+  const langdock = statuses.data?.langdock;
+  const perProvider = (providers ?? []).map((status) => ({
     label: status.label,
     notice: noticeFor(status, Date.now(), warnDays),
   }));
+  if (langdock) perProvider.push({ label: "Langdock", notice: langdockNotice(langdock) });
   // A failed status call shows as "Sign-in status unknown", not as the last answer.
-  const worst = overallNotice(statuses.data, statuses.isError, Date.now(), warnDays);
+  const worst = overallNotice(providers, statuses.isError, Date.now(), warnDays, langdock);
   // The row shows every state that is not plainly fine. A toast is raised
   // only for the states that the user must act on.
   const messages = perProvider

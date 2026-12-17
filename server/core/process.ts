@@ -164,12 +164,24 @@ export interface RunResult {
 
 const MAX_OUTPUT = 256 * 1024;
 
+export interface RunOptions {
+  /** Written to the standard input, which is then closed. */
+  input?: string;
+  /** Called with the started process, so the caller can stop it early. */
+  onStart?(child: ChildProcessWithoutNullStreams): void;
+}
+
 /**
  * Runs a CLI to its end and collects its output, with a time limit. It
  * resolves when the pipes close, or shortly after the process exits if a
  * helper keeps the pipes open, or at a hard deadline after the time limit.
  */
-export function runToEnd(launch: Launch, extraArgs: readonly string[], timeoutMs: number): Promise<RunResult> {
+export function runToEnd(
+  launch: Launch,
+  extraArgs: readonly string[],
+  timeoutMs: number,
+  options: RunOptions = {},
+): Promise<RunResult> {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
@@ -194,7 +206,7 @@ export function runToEnd(launch: Launch, extraArgs: readonly string[], timeoutMs
       }, timeoutMs),
     );
     child.stdin.on("error", () => {});
-    child.stdin.end();
+    child.stdin.end(options.input ?? "");
     child.stdout.on("data", (chunk: Buffer) => {
       if (stdout.length < MAX_OUTPUT) stdout += chunk.toString("utf8");
     });
@@ -212,5 +224,6 @@ export function runToEnd(launch: Launch, extraArgs: readonly string[], timeoutMs
       exitCode = code ?? exitCode;
       finish();
     });
+    options.onStart?.(child);
   });
 }

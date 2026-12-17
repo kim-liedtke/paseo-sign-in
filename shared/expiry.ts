@@ -1,8 +1,17 @@
 // Decides what the user is told about a sign-in. Plain functions, no runtime APIs.
+import type { LangdockStatus } from "./langdock";
 
 // "no_end_date": signed in, but the provider reported no usable end date.
 // "unavailable": the status could not be read at all.
-export type NoticeLevel = "none" | "no_end_date" | "unavailable" | "warning" | "ended" | "signed_out";
+// "not_set_up": a Langdock account without a stored key.
+export type NoticeLevel =
+  | "none"
+  | "no_end_date"
+  | "unavailable"
+  | "warning"
+  | "ended"
+  | "signed_out"
+  | "not_set_up";
 
 export interface Notice {
   level: NoticeLevel;
@@ -36,8 +45,16 @@ const SEVERITY: Record<NoticeLevel, number> = {
   unavailable: 2,
   warning: 3,
   signed_out: 4,
+  not_set_up: 4,
   ended: 5,
 };
+
+/** Langdock reports no end date, so a stored key is nothing to tell. */
+export function langdockNotice(status: Pick<LangdockStatus, "state">): Notice {
+  if (status.state === "no_key") return { level: "not_set_up", daysLeft: null };
+  if (status.state === "unavailable") return { level: "unavailable", daysLeft: null };
+  return { level: "none", daysLeft: null };
+}
 
 // The notice that matters most across all providers.
 export function worstNotice(notices: readonly Notice[]): Notice {
@@ -68,9 +85,11 @@ export function overallNotice(
   callFailed: boolean,
   nowMs: number,
   warnDays: number,
+  langdock?: Pick<LangdockStatus, "state"> | null,
 ): Notice {
   if (callFailed) return { level: "unavailable", daysLeft: null };
-  return worstNotice((statuses ?? []).map((status) => noticeFor(status, nowMs, warnDays)));
+  const notices = (statuses ?? []).map((status) => noticeFor(status, nowMs, warnDays));
+  return worstNotice(langdock ? [...notices, langdockNotice(langdock)] : notices);
 }
 
 /**
@@ -92,7 +111,7 @@ export function nextAnnouncement(
 
 /** True for the states that the user must act on. Only these raise a toast. */
 export function needsAction(level: NoticeLevel): boolean {
-  return level === "warning" || level === "ended" || level === "signed_out";
+  return level === "warning" || level === "ended" || level === "signed_out" || level === "not_set_up";
 }
 
 export function noticeText(label: string, notice: Notice): string | null {
@@ -101,6 +120,8 @@ export function noticeText(label: string, notice: Notice): string | null {
       return `${label} sign-in has ended`;
     case "signed_out":
       return `${label} is not signed in`;
+    case "not_set_up":
+      return `${label} is not set up`;
     case "warning":
       return `${label} sign-in ends ${timeLeftText(notice.daysLeft ?? 0)}`;
     case "no_end_date":
