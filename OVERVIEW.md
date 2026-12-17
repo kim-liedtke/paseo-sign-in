@@ -28,13 +28,13 @@ Supported provider: Claude Code. Tested with Claude Code 2.1.323, 2.1.326 and 2.
 
 ## What the plugin reads and sends
 
-The plugin gets all state from the provider's own status command (`claude auth status --json`). It does not read credential files, and it does not store tokens.
+The plugin gets all state from the provider's own status command (`claude auth status --json`), or from `setup-langdock-creds` on a Langdock account. It does not read credential files, and it does not store tokens.
 
 A Langdock key goes from your app through the daemon to the standard input of `setup-langdock-creds`. The plugin does not keep it and does not write it to a log or a file. The script stores it on the host.
 
 The sign-in link and the code you paste stay in memory for the one sign-in. They travel between the daemon and your Paseo app over the connection that Paseo already uses. The plugin does not write them to a log or a file, and it makes no network requests of its own. It accepts only an https sign-in link to the provider's own host.
 
-Anyone who can use your daemon connection can sign the host in to their own provider account through this plugin. Protect that connection as you protect a shell on the host.
+Anyone who can use your daemon connection can sign the host in to their own provider account, or replace the Langdock key, through this plugin. Protect that connection as you protect a shell on the host.
 
 ## Limits
 

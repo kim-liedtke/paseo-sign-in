@@ -20,6 +20,7 @@ const SET_UP: ScriptStatus = {
   ok: true,
   langdockOnly: true,
   configured: true,
+  region: "us",
   baseUrl: "https://api.langdock.com/anthropic/eu",
   model: "big",
   smallModel: "small",
@@ -42,6 +43,7 @@ describe("createStatusReader", () => {
       langdock: {
         state: "ready",
         publicAddress: true,
+        region: "us",
         model: "big",
         smallModel: "small",
         checkedAt: "2030-01-01T00:00:00.000Z",
@@ -109,5 +111,23 @@ describe("createStatusReader", () => {
     pass(5001);
     await reader.read();
     expect(langdock).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not make the providers wait for a slow script", async () => {
+    let answer!: (value: ScriptFailure) => void;
+    const providers = vi.fn(async () => [CLAUDE]);
+    const reader = createStatusReader({
+      langdock: () => new Promise((resolve) => (answer = resolve)),
+      providers,
+      claudeCommand: async () => "claude",
+      headStartMs: 20,
+    });
+    const reading = reader.read();
+    expect(providers).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(providers).toHaveBeenCalledTimes(1);
+    answer({ ok: false, error: "timed_out" });
+    expect(await reading).toEqual({ providers: [CLAUDE], langdock: null });
+    expect(providers).toHaveBeenCalledTimes(1);
   });
 });

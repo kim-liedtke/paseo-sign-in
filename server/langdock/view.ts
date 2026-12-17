@@ -26,6 +26,7 @@ export function createStatusReader(deps: {
   now?: () => number;
   cacheMs?: number;
   commandTimeoutMs?: number;
+  headStartMs?: number;
 }): { read(): Promise<StatusView>; forget(): void } {
   const now = deps.now ?? Date.now;
   const cacheMs = deps.cacheMs ?? 5000;
@@ -60,11 +61,21 @@ export function createStatusReader(deps: {
 
   return {
     async read() {
+      // The script normally answers at once. When it is slow, the providers do
+      // not wait for it: together they could need longer than the 30 seconds
+      // after which the daemon gives up on this request.
+      let started: Promise<ProviderStatus[]> | null = null;
+      const headStart = setTimeout(() => {
+        started = deps.providers();
+        started.catch(() => {});
+      }, deps.headStartMs ?? 2000);
       const answer = await askScript();
+      clearTimeout(headStart);
       if (answer.ok && answer.langdockOnly) {
         return langdockView({
           state: answer.configured ? "ready" : "no_key",
           publicAddress: answer.baseUrl === null || answer.baseUrl.startsWith(PUBLIC_ADDRESS),
+          region: answer.region,
           model: answer.model,
           smallModel: answer.smallModel,
         });
@@ -72,9 +83,9 @@ export function createStatusReader(deps: {
       // The script is there but gave no usable answer. The command that the
       // daemon uses for Claude still tells whether this is a Langdock account.
       if (!answer.ok && answer.error !== "script_missing" && (await claudeRunsThroughLangdock())) {
-        return langdockView({ state: "unavailable", publicAddress: true, model: null, smallModel: null });
+        return langdockView({ state: "unavailable", publicAddress: true, region: null, model: null, smallModel: null });
       }
-      return { providers: await deps.providers(), langdock: null };
+      return { providers: await (started ?? deps.providers()), langdock: null };
     },
     forget() {
       cached = null;

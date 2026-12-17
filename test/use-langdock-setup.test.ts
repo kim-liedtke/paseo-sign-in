@@ -29,7 +29,9 @@ const SAVING = job({ id: "job-2", phase: "saving" });
 const SAVED = job({ id: "job-2", phase: "saved", paseo: "loaded" });
 
 /** The hook on a screen, with a host whose job state the test sets. */
-async function openScreen(startOpen = true) {
+type Current = { region: "eu" | "us" | null; model: string | null; smallModel: string | null };
+const NOTHING: Current = { region: null, model: null, smallModel: null };
+async function openScreen(startOpen = true, current: Current = NOTHING) {
   const queryClient = new QueryClient();
   queryClient.setQueryData(STATUS_KEY, { providers: [], langdock: null });
   const host = { state: job({ id: null, phase: "idle" }) };
@@ -42,7 +44,7 @@ async function openScreen(startOpen = true) {
   const readState = vi.fn(async () => host.state);
   const view = { current: null as unknown as ReturnType<typeof useLangdockSetup> };
   function Screen(props: { startOpen: boolean }) {
-    view.current = useLangdockSetup({ queryClient, check, save, readState, pollMs: 5, startOpen: props.startOpen });
+    view.current = useLangdockSetup({ queryClient, check, save, readState, current, pollMs: 5, startOpen: props.startOpen });
     return null;
   }
   let screen!: ReturnType<typeof create>;
@@ -276,4 +278,48 @@ describe("useLangdockSetup", () => {
     await screen.setStartOpen(false);
     expect(screen.view.current).toMatchObject({ step: "key", key: "secret-key" });
   });
+
+  it("starts a change from the models and the region in use", async () => {
+    const current = { region: "us" as const, model: "mid", smallModel: "mid" };
+    const screen = await openScreen(false, current);
+    await screen.run(() => screen.view.current.changeModels());
+    await screen.hostSays(CHECKED);
+    expect(screen.view.current).toMatchObject({ model: "mid", smallModel: "mid" });
+    await screen.run(() => screen.view.current.close());
+
+    await screen.run(() => screen.view.current.replaceKey());
+    expect(screen.view.current.region).toBe("us");
+    await screen.run(() => screen.view.current.setKey("secret-key"));
+    await screen.run(() => screen.view.current.submitKey());
+    expect(screen.check).toHaveBeenLastCalledWith({ source: "new", key: "secret-key", region: "us" });
+    await screen.hostSays(CHECKED);
+    expect(screen.view.current).toMatchObject({ model: "mid", smallModel: "mid" });
+  });
+
+  it("suggests a model when the one in use is no longer offered", async () => {
+    const screen = await openScreen(false, { region: "eu", model: "gone", smallModel: "mid" });
+    await screen.run(() => screen.view.current.changeModels());
+    await screen.hostSays(CHECKED);
+    expect(screen.view.current).toMatchObject({ model: "big", smallModel: "mid" });
+  });
+
+  it.each([["open", false], ["closed", true]])(
+    "follows a save whose answer was lost, with the screen %s",
+    async (_name, closed) => {
+      const screen = await openAtModels();
+      let lose!: (error: Error) => void;
+      screen.save.mockImplementationOnce(() => new Promise((_resolve, reject) => (lose = reject)));
+      await screen.run(() => screen.view.current.submitModels());
+      screen.setHost(SAVING);
+      if (closed) await screen.unmount();
+      await screen.run(() => lose(new Error("connection lost")));
+      // The status is read again while the host still saves: that answer is the old one.
+      screen.queryClient.setQueryData(STATUS_KEY, { providers: [], langdock: null });
+      await sleep(40);
+      expect(screen.statusIsOld()).toBe(false);
+      screen.setHost(SAVED);
+      await sleep(40);
+      expect(screen.statusIsOld()).toBe(true);
+    },
+  );
 });

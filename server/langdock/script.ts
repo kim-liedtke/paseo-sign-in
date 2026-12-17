@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { z } from "zod";
 import {
   langdockPaseoSchema,
+  langdockRegionSchema,
   SCRIPT_ERROR_CODES,
   type LangdockCredential,
   type LangdockErrorCode,
@@ -22,6 +23,7 @@ const statusAnswer = z.object({
   ok: z.literal(true),
   langdockOnly: z.boolean(),
   configured: z.boolean(),
+  region: langdockRegionSchema.nullish().catch(null).transform((value) => value ?? null),
   baseUrl: text,
   model: text,
   smallModel: text,

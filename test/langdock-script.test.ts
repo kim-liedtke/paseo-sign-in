@@ -49,6 +49,7 @@ describe("setup-langdock-creds answers", () => {
       ok: true,
       langdockOnly: true,
       configured: true,
+      region: "eu",
       baseUrl: "https://api.langdock.com/anthropic/eu",
       model: "big",
       smallModel: "small",
@@ -71,10 +72,16 @@ describe("setup-langdock-creds answers", () => {
       ok: true,
       langdockOnly: true,
       configured: false,
+      region: null,
       baseUrl: null,
       model: null,
       smallModel: null,
     });
+  });
+
+  it("reads a region it does not know as none", async () => {
+    const answer = await createLangdockScript(fakeLangdock({ ...STATUS, region: "ap" }).launch).status();
+    expect(answer).toMatchObject({ ok: true, configured: true, region: null });
   });
 
   it.each([

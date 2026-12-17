@@ -83,6 +83,7 @@ export function LangdockCard(props: { theme: PluginTheme; compact: boolean; stat
   const setup = useLangdockSetup({
     queryClient,
     startOpen: status.state === "no_key",
+    current: status,
     check: (credential) => check({ credential }),
     save: (credential, model, smallModel) => save({ credential, model, smallModel }),
     readState: () => readState({}),

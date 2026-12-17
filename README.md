@@ -91,7 +91,7 @@ Some accounts have no claude.ai sign-in and use Claude through their own Langdoc
  │ [ Check key ]                                          │
 ```
 
-After the check you pick a main model and a small model from the Claude models of your workspace, and save. Then start a new agent. Later you can replace the key or change the models on the same card.
+After the check you pick a main model and a small model from the Claude models of your workspace, and save. A change starts from the models and the region in use. Then start a new agent. Later you can replace the key or change the models on the same card.
 
 The plugin does not talk to Langdock itself. It starts `setup-langdock-creds` on the host. That script checks the key, tests the models, stores the key in `~/.langdock.env` and writes the Claude entry of the Paseo configuration. It is not part of this plugin. The host needs a version with the options `--status`, `--check` and `--save` and JSON output. Without the script, or on an account that is not Langdock-only, the plugin shows Claude Code as described above.
 
@@ -161,7 +161,7 @@ A Paseo plugin is trusted code. Its server part runs without a sandbox, with the
 What this plugin does and does not do:
 
 - **No credential files.** It never opens a credential file. All state comes from the provider's own status command, or from `setup-langdock-creds`.
-- **No stored secrets.** It does not read, store or send tokens. The sign-in link and the pasted code are held in memory for the one sign-in and dropped when it ends. They are not written to a log or a file. The app removes its cached copies of the link when the sign-in screen closes. Result messages that come from the CLI have links and the code removed before they are shown.
+- **No stored secrets.** It does not read, store or send the tokens of a sign-in. The sign-in link and the pasted code are held in memory for the one sign-in and dropped when it ends. They are not written to a log or a file. The app removes its cached copies of the link when the sign-in screen closes. Result messages that come from the CLI have links and the code removed before they are shown.
 - **The Langdock key passes through.** It goes from your app to the daemon and to the standard input of `setup-langdock-creds`, never into an argument, a log or a message. The plugin does not keep it. The app holds it while the form is open and not in its cache. The script, not the plugin, stores it on the host.
 - **No network access of its own.** No telemetry, no update check, no remote assets. Only the provider CLI talks to the provider, and only `setup-langdock-creds` talks to Langdock.
 - **No shell.** Processes are started from an argument list with `shell: false`. It starts two programs: the provider CLI, with the command that the daemon configuration gives for that provider, and `setup-langdock-creds` from the daemon's `PATH`. No setting and no request can change the second one.
@@ -177,7 +177,7 @@ What the plugin can access, and what you should know:
 - The server part can run the provider CLI as the daemon account. That is what it is for.
 - The status answer contains the account email, the organization name and the plan. The plugin sends it to your Paseo app, where the screen shows it. It is not written to the plugin log.
 - The sign-in link goes from the daemon to your app, and the code goes back, over the connection that Paseo already uses between app and daemon.
-- **Anyone who can use your daemon connection can change which account the host is signed in to.** They can start a sign-in, approve it in a browser with their own provider account, and submit the code. The host is then signed in to their account, and new agents run on it. The plugin cannot tell which person approved in the browser. This is not a new right: a person with access to your daemon can already run commands on the host through agents and terminals. Protect the daemon connection (password, pairing) as you protect a shell on the host, and check the account that the screen shows after a sign-in.
+- **Anyone who can use your daemon connection can change which account the host is signed in to.** They can start a sign-in, approve it in a browser with their own provider account, and submit the code. The host is then signed in to their account, and new agents run on it. The plugin cannot tell which person approved in the browser. This is not a new right: a person with access to your daemon can already run commands on the host through agents and terminals. Protect the daemon connection (password, pairing) as you protect a shell on the host, and check the account that the screen shows after a sign-in. The same is true for Langdock: they can replace the stored key, and new agents then send their prompts through the workspace of that key.
 - The daemon writes the message of a failed plugin request to its own log. The plugin's error messages are fixed texts and contain no link, code or account data.
 - `claude auth login` tries to open a browser on the host. On a server without a desktop this does nothing.
 

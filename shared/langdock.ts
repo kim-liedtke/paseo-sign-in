@@ -31,6 +31,7 @@ export const langdockStatusSchema = z.object({
   state: z.enum(["ready", "no_key", "unavailable"]),
   // False when the stored address is not Langdock's public one.
   publicAddress: z.boolean(),
+  region: langdockRegionSchema.nullable(),
   model: z.string().nullable(),
   smallModel: z.string().nullable(),
   checkedAt: z.string(),
@@ -66,7 +67,7 @@ const SETUP_FAILED = "The Langdock setup failed. Try again or ask your admin.";
 /** What the user reads. The script's own messages are never shown. */
 export const langdockErrorText: Record<LangdockErrorCode, string> = {
   unauthorized:
-    'Langdock did not accept the key. Check that you copied all of it. If it is correct, ask your Langdock admin for the "Completion API" scope.',
+    'Langdock did not accept the key. Check that you copied all of it and that the region is right. If both are correct, ask your Langdock admin for the "Completion API" scope.',
   wrong_endpoint: "Langdock did not find this workspace. Try the other region.",
   no_models: "The key works, but your Langdock workspace has no Claude models. Ask your Langdock admin.",
   unknown_model: "Your Langdock workspace does not offer this model. Check the key again and pick another model.",

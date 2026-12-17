@@ -7,6 +7,7 @@ import {
   type LangdockJob,
   type LangdockRegion,
   type LangdockStart,
+  type LangdockStatus,
 } from "../shared/langdock";
 import { STATUS_KEY, watchUntilEnded } from "./login-traces";
 
@@ -43,6 +44,8 @@ export interface LangdockSetupOptions {
   queryClient: QueryClient;
   /** True while no key is stored: the form is open without a click. */
   startOpen: boolean;
+  /** What is stored on the host. A change starts from it. */
+  current: Pick<LangdockStatus, "region" | "model" | "smallModel">;
   check(credential: LangdockCredential): Promise<LangdockStart>;
   save(credential: LangdockCredential, model: string, smallModel: string): Promise<LangdockStart>;
   readState(): Promise<LangdockJob>;
@@ -69,13 +72,13 @@ export function useLangdockSetup(options: LangdockSetupOptions) {
   latest.current = { form, options };
   const readStatusAgain = () => void queryClient.invalidateQueries({ queryKey: STATUS_KEY });
 
-  // The screen is closed, but the host still saves. Follow the save, so the
-  // sidebar learns the result.
-  const followSave = (jobId: string | null) => {
+  // The host saves, but this screen does not poll the save. Follow it, so the
+  // sidebar learns the result. Without an id, follow whatever save runs.
+  const followSave = (jobId?: string | null) => {
     const { readState } = latest.current.options;
     const hasEnded = async () => {
       const job = await readState();
-      return job.id !== jobId || job.phase !== "saving";
+      return job.phase !== "saving" || (jobId !== undefined && job.id !== jobId);
     };
     void watchUntilEnded(queryClient, hasEnded, pollMs, Math.ceil(FOLLOW_MS / pollMs));
   };
@@ -115,12 +118,15 @@ export function useLangdockSetup(options: LangdockSetupOptions) {
       stop(JOB_GONE);
       readStatusAgain();
     } else if (job.phase === "checked") {
+      const { current } = latest.current.options;
+      const offered = (inUse: string | null, suggested: string | null) =>
+        inUse !== null && job.models.includes(inUse) ? inUse : suggested;
       change({
         step: "models",
         message: null,
         models: job.models,
-        model: job.defaultModel,
-        smallModel: job.defaultSmallModel,
+        model: offered(current.model, job.defaultModel),
+        smallModel: offered(current.smallModel, job.defaultSmallModel),
         jobId: null,
       });
     } else if (job.phase === "saved") {
@@ -171,7 +177,7 @@ export function useLangdockSetup(options: LangdockSetupOptions) {
     } catch {
       if (mounted.current) stop(REQUEST_FAILED);
       // The host can have started the save before the connection broke.
-      if (step === "saving") readStatusAgain();
+      if (step === "saving") followSave();
     }
   }
 
@@ -204,7 +210,9 @@ export function useLangdockSetup(options: LangdockSetupOptions) {
     setSmallModel: (smallModel: string) => change({ smallModel }),
 
     replaceKey() {
-      if (!busy) change({ step: "key", message: null, key: "", source: "new", ...NO_MODELS });
+      if (busy) return;
+      const region = options.current.region ?? form.region;
+      change({ step: "key", message: null, key: "", region, source: "new", ...NO_MODELS });
     },
     changeModels() {
       if (busy) return;
