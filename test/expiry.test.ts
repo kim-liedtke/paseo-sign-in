@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  langdockNotice,
   needsAction,
   nextAnnouncement,
   noticeFor,
@@ -142,5 +143,26 @@ describe("nextAnnouncement", () => {
     const fine = nextAnnouncement(message, "", false);
     expect(fine).toEqual({ announce: null, remembered: null });
     expect(nextAnnouncement(fine.remembered, message, false).announce).toBe(message);
+  });
+});
+
+describe("Langdock notice", () => {
+  it("asks for action when Langdock is not set up", () => {
+    const notice = langdockNotice({ state: "no_key" });
+    expect(notice).toEqual({ level: "not_set_up", daysLeft: null });
+    expect(needsAction(notice.level)).toBe(true);
+    expect(noticeText("Langdock", notice)).toBe("Langdock is not set up");
+    expect(overallNotice([], false, now, 7, { state: "no_key" })).toEqual(notice);
+  });
+
+  it("has no notice for a Langdock account that is set up", () => {
+    expect(overallNotice([], false, now, 7, { state: "ready" })).toEqual({ level: "none", daysLeft: null });
+    expect(overallNotice([], false, now, 7, null)).toEqual({ level: "none", daysLeft: null });
+  });
+
+  it("shows an unreadable Langdock status as unknown", () => {
+    expect(overallNotice([], false, now, 7, { state: "unavailable" }).level).toBe("unavailable");
+    expect(overallNotice([], true, now, 7, { state: "ready" }).level).toBe("unavailable");
+    expect(needsAction("unavailable")).toBe(false);
   });
 });

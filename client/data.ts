@@ -17,7 +17,7 @@ export function useStatuses() {
   const listStatus = useRpc(listStatusRpc);
   return useQuery({
     queryKey: STATUS_KEY,
-    queryFn: async () => (await listStatus({})).providers,
+    queryFn: () => listStatus({}),
     refetchInterval: STATUS_REFRESH_MS,
     refetchOnMount: "always",
     staleTime: 60 * 1000,

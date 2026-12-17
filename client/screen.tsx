@@ -5,6 +5,7 @@ import { Text, View } from "react-native";
 import type { ProviderStatus } from "../shared/contracts";
 import { noticeFor, timeLeftText, type Notice } from "../shared/expiry";
 import { useStatuses, useWarnDays } from "./data";
+import { LangdockCard } from "./langdock-card";
 import { LoginFlow } from "./login-flow";
 import { Button, Callout, Field, toneColor } from "./parts";
 
@@ -80,7 +81,9 @@ function ProviderCard(props: { theme: PluginTheme; compact: boolean; status: Pro
 export function SignInScreen({ theme, layout, host }: PluginScreenProps) {
   const statuses = useStatuses();
   const warnDays = useWarnDays();
-  const checkedAt = statuses.data?.[0]?.checkedAt;
+  const langdock = statuses.data?.langdock;
+  const providers = statuses.data?.providers ?? [];
+  const checkedAt = langdock?.checkedAt ?? providers[0]?.checkedAt;
   const muted = { color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 18 } as const;
 
   return (
@@ -95,7 +98,9 @@ export function SignInScreen({ theme, layout, host }: PluginScreenProps) {
       }}
     >
       <Text style={muted}>
-        {`Sign-in of the coding agents on ${host.label}. The data comes from each provider's own status command.`}
+        {langdock
+          ? `Claude on ${host.label} runs through your Langdock workspace.`
+          : `Sign-in of the coding agents on ${host.label}. The data comes from each provider's own status command.`}
       </Text>
 
       {statuses.isPending ? <Text style={muted}>Reading the status…</Text> : null}
@@ -105,7 +110,9 @@ export function SignInScreen({ theme, layout, host }: PluginScreenProps) {
         </Callout>
       ) : null}
 
-      {(statuses.data ?? []).map((status) => (
+      {langdock ? <LangdockCard theme={theme} compact={layout.compact} status={langdock} /> : null}
+
+      {providers.map((status) => (
         <ProviderCard
           key={status.provider}
           theme={theme}
