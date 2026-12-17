@@ -36,25 +36,36 @@ export function applyLoginAnswer(
 }
 
 /**
- * Reads the sign-in state until the sign-in has ended, then has the status
- * read again. The answers are not cached. Gives up after the number of reads
- * that covers the longest sign-in, and has the status read again then too.
+ * Asks until the work on the host has ended, then has the status read again.
+ * Nothing is cached. Gives up after the number of reads that covers the
+ * longest sign-in, and has the status read again then too.
  */
-export async function watchLoginEnd(
+export async function watchUntilEnded(
   queryClient: QueryClient,
-  readState: () => Promise<LoginSnapshot>,
+  hasEnded: () => Promise<boolean>,
   intervalMs = 3000,
   maxReads = 120,
 ): Promise<void> {
   for (let read = 0; read < maxReads; read += 1) {
     await new Promise<void>((resolve) => setTimeout(() => resolve(), intervalMs));
     try {
-      if (!isActiveLoginPhase((await readState()).phase)) break;
+      if (await hasEnded()) break;
     } catch {
       // The host did not answer this time. Try again.
     }
   }
   await queryClient.invalidateQueries({ queryKey: STATUS_KEY });
+}
+
+/** Follows a sign-in whose screen is closed. */
+export function watchLoginEnd(
+  queryClient: QueryClient,
+  readState: () => Promise<LoginSnapshot>,
+  intervalMs?: number,
+  maxReads?: number,
+): Promise<void> {
+  const hasEnded = async () => !isActiveLoginPhase((await readState()).phase);
+  return watchUntilEnded(queryClient, hasEnded, intervalMs, maxReads);
 }
 
 /**
